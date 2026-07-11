@@ -294,27 +294,27 @@ boolean ot1Cmnd::doCommand(CmndParser *pars)
   {
     if (strcmp(pars->paramStr(1), "UP") == 0)
     {
-      levelOT1 = levelOT1 + DUTY_STEP;
-      if (levelOT1 > MAX_OT1)
-        levelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
-      if (levelOT1 < MIN_OT1)
-        levelOT1 = MIN_OT1; // don't allow OT1 to turn on less than minimum
+      requestedLevelOT1 = requestedLevelOT1 + DUTY_STEP;
+      if (requestedLevelOT1 > MAX_OT1)
+        requestedLevelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
+      if (requestedLevelOT1 < MIN_OT1)
+        requestedLevelOT1 = MIN_OT1; // don't allow OT1 to turn on less than minimum
       outOT1();
 #ifdef ACKS_ON
       Serial.print(F("# OT1 level set to "));
-      Serial.println(levelOT1);
+      Serial.println(requestedLevelOT1);
 #endif
       return true;
     }
     else if (strcmp(pars->paramStr(1), "DOWN") == 0)
     {
-      levelOT1 = levelOT1 - DUTY_STEP;
-      if ((levelOT1 < MIN_OT1) && (levelOT1 != 0))
-        levelOT1 = 0; // turn ot1 off if trying to go below minimum. or use levelOT1 = MIN_HTR ?
+      requestedLevelOT1 = requestedLevelOT1 - DUTY_STEP;
+      if ((requestedLevelOT1 < MIN_OT1) && (requestedLevelOT1 != 0))
+        requestedLevelOT1 = 0; // turn ot1 off if trying to go below minimum. or use requestedLevelOT1 = MIN_HTR ?
       outOT1();
 #ifdef ACKS_ON
       Serial.print(F("# OT1 level set to "));
-      Serial.println(levelOT1);
+      Serial.println(requestedLevelOT1);
 #endif
       return true;
     }
@@ -323,15 +323,15 @@ boolean ot1Cmnd::doCommand(CmndParser *pars)
       uint8_t len = strlen(pars->paramStr(1));
       if (len > 0)
       {
-        levelOT1 = atoi(pars->paramStr(1));
-        if (levelOT1 > MAX_OT1)
-          levelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
-        if ((levelOT1 < MIN_OT1) && (levelOT1 != 0))
-          levelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
+        requestedLevelOT1 = atoi(pars->paramStr(1));
+        if (requestedLevelOT1 > MAX_OT1)
+          requestedLevelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
+        if ((requestedLevelOT1 < MIN_OT1) && (requestedLevelOT1 != 0))
+          requestedLevelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
         outOT1();
 #ifdef ACKS_ON
         Serial.print(F("# OT1 level set to "));
-        Serial.println(levelOT1);
+        Serial.println(requestedLevelOT1);
 #endif
       }
       return true;
@@ -358,27 +358,27 @@ boolean ot2Cmnd::doCommand(CmndParser *pars)
   {
     if (strcmp(pars->paramStr(1), "UP") == 0)
     {
-      levelOT2 = levelOT2 + DUTY_STEP;
-      if (levelOT2 > MAX_OT2)
-        levelOT2 = MAX_OT2; // don't allow OT2 to exceed maximum
-      if (levelOT2 < MIN_OT2)
-        levelOT2 = MIN_OT2; // don't allow OT2 to turn on less than minimum
+      requestedLevelOT2 = requestedLevelOT2 + DUTY_STEP;
+      if (requestedLevelOT2 > MAX_OT2)
+        requestedLevelOT2 = MAX_OT2; // don't allow OT2 to exceed maximum
+      if (requestedLevelOT2 < MIN_OT2)
+        requestedLevelOT2 = MIN_OT2; // don't allow OT2 to turn on less than minimum
       outOT2();
 #ifdef ACKS_ON
       Serial.print(F("# OT2 level set to "));
-      Serial.println(levelOT2);
+      Serial.println(requestedLevelOT2);
 #endif
       return true;
     }
     else if (strcmp(pars->paramStr(1), "DOWN") == 0)
     {
-      levelOT2 = levelOT2 - DUTY_STEP;
-      if ((levelOT2 < MIN_OT2) && (levelOT2 != 0))
-        levelOT2 = 0; // turn off if selecting less than minimum. or use levelOT2 = MIN_FAN ?
+      requestedLevelOT2 = requestedLevelOT2 - DUTY_STEP;
+      if ((requestedLevelOT2 < MIN_OT2) && (requestedLevelOT2 != 0))
+        requestedLevelOT2 = 0; // turn off if selecting less than minimum. or use requestedLevelOT2 = MIN_FAN ?
       outOT2();
 #ifdef ACKS_ON
       Serial.print(F("# OT2 level set to "));
-      Serial.println(levelOT2);
+      Serial.println(requestedLevelOT2);
 #endif
       return true;
     }
@@ -387,15 +387,15 @@ boolean ot2Cmnd::doCommand(CmndParser *pars)
       uint8_t len = strlen(pars->paramStr(1));
       if (len > 0)
       {
-        levelOT2 = atoi(pars->paramStr(1));
-        if (levelOT2 > MAX_OT2)
-          levelOT2 = levelOT2; // don't allow OT2 to exceed maximum
-        if ((levelOT2 < MIN_OT2) && (levelOT2 != 0))
-          levelOT2 = MIN_OT2; // don't allow to set less than minimum unless setting to zero
+        requestedLevelOT2 = atoi(pars->paramStr(1));
+        if (requestedLevelOT2 > MAX_OT2)
+          requestedLevelOT2 = requestedLevelOT2; // don't allow OT2 to exceed maximum
+        if ((requestedLevelOT2 < MIN_OT2) && (requestedLevelOT2 != 0))
+          requestedLevelOT2 = MIN_OT2; // don't allow to set less than minimum unless setting to zero
         outOT2();
 #ifdef ACKS_ON
         Serial.print(F("# OT2 level set to "));
-        Serial.println(levelOT2);
+        Serial.println(requestedLevelOT2);
 #endif
       }
       return true;
@@ -662,16 +662,16 @@ boolean pidCmnd::doCommand(CmndParser *pars)
 #ifdef IO3_HTR_PAC
       levelIO3 = 0;
       outIO3(); // Turn heater off in IO3
-      levelOT2 = FAN_AUTO_COOL;
+      requestedLevelOT2 = FAN_AUTO_COOL;
       outOT2(); // Set fan to auto cool level on OT2
 #else
-      levelOT1 = 0;
+      requestedLevelOT1 = 0;
       outOT1(); // Turn heater off on OT1
-      levelOT2 = FAN_AUTO_COOL;
+      requestedLevelOT2 = FAN_AUTO_COOL;
       outOT2(); // Set fan to auto cool level on OT2
 #endif
 #else // PWM Mode
-      levelOT1 = 0;
+      requestedLevelOT1 = 0;
       outOT1(); // Turn heater off on OT1
       levelIO3 = FAN_AUTO_COOL;
       outIO3(); // Set fan to auto cool level on IO3
@@ -888,27 +888,27 @@ boolean powerCmnd::doCommand(CmndParser *pars)
       Serial.println(levelIO3);
 #endif
 #else
-      levelOT1 = atoi(pars->paramStr(1));
-      if (levelOT1 > MAX_OT1)
-        levelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
-      if (levelOT1 < MIN_OT1 & levelOT1 != 0)
-        levelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
+      requestedLevelOT1 = atoi(pars->paramStr(1));
+      if (requestedLevelOT1 > MAX_OT1)
+        requestedLevelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
+      if (requestedLevelOT1 < MIN_OT1 & requestedLevelOT1 != 0)
+        requestedLevelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
       outOT1();
 #ifdef ACKS_ON
       Serial.print(F("# OT1 level set to "));
-      Serial.println(levelOT1);
+      Serial.println(requestedLevelOT1);
 #endif
 #endif
 #else // PWM Mode
-      levelOT1 = atoi(pars->paramStr(1));
-      if (levelOT1 > MAX_OT1)
-        levelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
-      if (levelOT1 < MIN_OT1 & levelOT1 != 0)
-        levelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
+      requestedLevelOT1 = atoi(pars->paramStr(1));
+      if (requestedLevelOT1 > MAX_OT1)
+        requestedLevelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
+      if (requestedLevelOT1 < MIN_OT1 & requestedLevelOT1 != 0)
+        requestedLevelOT1 = MIN_OT1; // don't allow to set less than minimum unless setting to zero
       outOT1();
 #ifdef ACKS_ON
       Serial.print(F("# OT1 level set to "));
-      Serial.println(levelOT1);
+      Serial.println(requestedLevelOT1);
 #endif
 #endif
     }
@@ -937,15 +937,15 @@ boolean fanCmnd::doCommand(CmndParser *pars)
     if (len > 0)
     {
 #ifdef PHASE_ANGLE_CONTROL
-      levelOT2 = atoi(pars->paramStr(1));
-      if (levelOT2 > MAX_OT2)
-        levelOT2 = MAX_OT2; // don't allow fan duty to exceed maximum
-      if (levelOT2 < MIN_OT2 & levelOT2 != 0)
-        levelOT2 = MIN_OT2; // don't allow to set less than minimum unless setting to zero
+      requestedLevelOT2 = atoi(pars->paramStr(1));
+      if (requestedLevelOT2 > MAX_OT2)
+        requestedLevelOT2 = MAX_OT2; // don't allow fan duty to exceed maximum
+      if (requestedLevelOT2 < MIN_OT2 & requestedLevelOT2 != 0)
+        requestedLevelOT2 = MIN_OT2; // don't allow to set less than minimum unless setting to zero
       outOT2();
 #ifdef ACKS_ON
       Serial.print(F("# OT2 level set to "));
-      Serial.println(levelOT2);
+      Serial.println(requestedLevelOT2);
 #endif
 #else
       levelIO3 = atoi(pars->paramStr(1));

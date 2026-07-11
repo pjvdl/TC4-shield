@@ -88,7 +88,7 @@
 //          Added code to allow OT2 to range between custom min and max percentages (defined in user.h)
 // 20121007 Fixed PID tuning command so it handles doubles
 //          Added inital PID tuning parameters in user.h
-// 20121013 Added code to allow Artisan plotting of levelOT1 and levelOT2 if PLOT_POWER is defined in user.h
+// 20121013 Added code to allow Artisan plotting of requestedLevelOT1 and requestedLevelOT2 if PLOT_POWER is defined in user.h
 //          Swapped location of T1 and T2 on LCD display and renamed to ET and BT
 // 20121014 Enhanced LCD display code and added support for 4x20 LCDs. Define LCD_4x20 in user.h
 // 20121021 Added optional limits for Analogue1
@@ -231,7 +231,9 @@ boolean temp_safety_active = false;
 #define Cscale false
 #endif
 
-int levelOT1, levelOT2; // parameters to control output levels
+int requestedLevelOT1, requestedLevelOT2;      // parameters to control output levels
+uint8_t validatedHeaterDuty, validatedFanDuty; // parameters to control output levels
+
 #ifndef CONFIG_PAC3
 int levelIO3;
 #endif
@@ -241,13 +243,13 @@ uint32_t checktime;
 #endif
 
 #ifdef ANALOGUE1
-#define anlg1 0         // analog input pins
+#define anlg1 0            // analog input pins
 int32_t old_reading_anlg1; // previous analogue reading
 boolean analogue1_changed;
 #endif
 
 #ifdef ANALOGUE2
-#define anlg2 1         // analog input pins
+#define anlg2 1            // analog input pins
 int32_t old_reading_anlg2; // previous analogue reading
 boolean analogue2_changed;
 #endif
@@ -256,11 +258,11 @@ boolean analogue2_changed;
 // #include <PID_v1.h>
 #include <QuickPID.h>
 
-//Define PID Variables we'll be connecting to
+// Define PID Variables we'll be connecting to
 float Setpoint, Input, Output, SV; // SV is for roasting software override of Setpoint
 // double Setpoint, Input, Output, SV;
 
-//Specify the links and initial tuning parameters
+// Specify the links and initial tuning parameters
 QuickPID myPID(&Input, &Output, &Setpoint, 2, 5, 1, P_ON, D_ON, QuickPID::DIRECT);
 uint8_t pid_chan = PID_CHAN; // identify PV and set default value from user.h
 
@@ -276,21 +278,25 @@ char profile_CorF; // profile temps stored as Centigrade or Fahrenheit
 
 #endif
 
-uint8_t getHeaterDuty(int new_heater_duty = HEATER_DUTY);
+uint8_t getFanDuty(float ot2_multiplier = OT2_MULTIPLIER);
+uint8_t calcFanDuty(int new_fan_duty, float ot2_multiplier = OT2_MULTIPLIER);
 
-double counter;        // second counter
+uint8_t getHeaterDuty(float ot1_multiplier = OT1_MULTIPLIER);
+uint8_t calcHeaterDuty(int new_heater_duty, float ot1_multiplier = OT1_MULTIPLIER);
+
+double counter;          // second counter
 uint32_t next_loop_time; //
 uint32_t current_time;
 boolean first;
 uint32_t looptime = 333;
 
 // class objects
-cADC adc(A_ADC);      // MCP3424
+cADC adc(A_ADC); // MCP3424
 #define AMB_ADDR (A_AMB + (0x5 & 7))
 ambSensor amb(AMB_ADDR); // MCP9800
-filterRC fT[NC];      // filter for logged ET, BT
-filterRC fRise[NC];   // heavily filtered for calculating RoR
-filterRC fRoR[NC];    // post-filtering on RoR values
+filterRC fT[NC];         // filter for logged ET, BT
+filterRC fRise[NC];      // heavily filtered for calculating RoR
+filterRC fRoR[NC];       // post-filtering on RoR values
 #ifndef PHASE_ANGLE_CONTROL
 PWM16 ssr; // object for SSR output on OT1, OT2
 #endif
@@ -337,7 +343,7 @@ LiquidCrystal_I2C lcd(LCD_I2C_ADDRESS, 2, 1, 0, 4, 5, 6, 7, 3, POSITIVE); // Set
 #ifdef OLED_I2C
 //  U8G2_SSD1306_128X64_NONAME_F_SW_I2C lcd(U8G2_R0, /* clock=*/ SCL, /* data=*/ SDA, /* reset=*/ U8X8_PIN_NONE);   // All Boards without Reset of the Display
 U8X8_SSD1306_128X64_NONAME_HW_I2C lcd(/* clock=*/SCL, /* data=*/SDA, /* reset=*/U8X8_PIN_NONE); // OLEDs without Reset of the Display
-#define BACKLIGHT_OLED lcd.setPowerSave(0);                                                          // disable powersave
+#define BACKLIGHT_OLED lcd.setPowerSave(0);                                                     // disable powersave
 #endif
 
 #ifdef LCD_PARALLEL
@@ -423,8 +429,8 @@ void checkStatus(uint32_t ms)
   while (millis() < tod + ms)
   {
     checkSerial();
-#ifndef CONFIG_PAC3 // disable when PAC active and pin 3 reads the ZCD
-    dcfan.slew_fan();                                 // keep the fan smoothly increasing in speed
+#ifndef CONFIG_PAC3   // disable when PAC active and pin 3 reads the ZCD
+    dcfan.slew_fan(); // keep the fan smoothly increasing in speed
 #endif
 #ifdef LCDAPTER
 #if not(defined ROASTLOGGER || defined ARTISAN || defined ANDROID)
@@ -459,7 +465,7 @@ void logger()
   Serial.print(F(","));
   Serial.print(getHeaterDuty());
   Serial.print(F(","));
-  Serial.print(FAN_DUTY);
+  Serial.print(getFanDuty());
 #ifdef PID_CONTROL
   if (myPID.GetMode() != QuickPID::MANUAL)
   { // If PID in AUTOMATIC mode
@@ -497,14 +503,14 @@ void logger()
   Serial.print(F("Power%="));
   Serial.print(getHeaterDuty());
   Serial.print(F("Fan="));
-  Serial.print(FAN_DUTY);
+  Serial.print(getFanDuty());
 #endif
 
 #ifdef ANDROID
 
   // print counter
-  //Serial.print( counter );
-  //Serial.print( F(",") );
+  // Serial.print( counter );
+  // Serial.print( F(",") );
 
   // print ambient
   Serial.print(convertUnits(AT), DP);
@@ -522,12 +528,12 @@ void logger()
     }
   }
 
-  //#ifdef PLOT_POWER
+  // #ifdef PLOT_POWER
   Serial.print(F(","));
   Serial.print(getHeaterDuty());
   Serial.print(F(","));
-  Serial.print(FAN_DUTY);
-  //#endif
+  Serial.print(getFanDuty());
+  // #endif
 
 #ifdef PID_CONTROL
   Serial.print(F(","));
@@ -572,7 +578,7 @@ void get_samples() // this function talks to the amb sensor and ADC via I2C
 
       ftimes[k] = millis(); // record timestamp for RoR calculations
 
-      amb.readSensor();                             // retrieve value from ambient temp register
+      amb.readSensor(); // retrieve value from ambient temp register
 
       v = adc.readuV();                             // retrieve microvolt sample from MCP3424
       tempF = tc->Temp_F(0.001 * v, amb.getAmbF()); // convert uV to Celsius
@@ -617,8 +623,8 @@ void updateLCD()
 
     lcdSetCursor(0, 0);
     char time_str[12];
-    uint16_t counter_milli = (int) ((counter - (int) counter) * 1000);
-    sprintf(time_str, "%02d:%02d.%02d", (int)(counter / 60), ((int) counter) % 60, counter_milli / 10);
+    uint16_t counter_milli = (int)((counter - (int)counter) * 1000);
+    sprintf(time_str, "%02d:%02d.%02d", (int)(counter / 60), ((int)counter) % 60, counter_milli / 10);
     lcd.print(time_str);
 
 #if defined LCD_4x20 || defined LCD_8x16
@@ -656,20 +662,20 @@ void updateLCD()
         {
           if (j == 1)
           {
-  #ifdef LCD_8x16
+#ifdef LCD_8x16
             lcdSetCursor(0, 4);
-  #else
+#else
             lcdSetCursor(13, 0);
-  #endif
+#endif
             lcd.print(F("ET:"));
           }
           else
           {
-  #ifdef LCD_8x16
+#ifdef LCD_8x16
             lcdSetCursor(0, 5);
-  #else
+#else
             lcdSetCursor(13, 1);
-  #endif
+#endif
             lcd.print(F("XT:"));
           }
         }
@@ -678,19 +684,19 @@ void updateLCD()
     }
 
     // AT
-//     it01 = round(convertUnits(AT));
-//     if (it01 > 999)
-//       it01 = 999;
-//     else if (it01 < -999)
-//       it01 = -999;
-//     sprintf(st1, "%3d", it01);
-// #ifdef LCD_8x16
-//     lcdSetCursor(0, 6);
-// #else
-//     lcdSetCursor(6, 0);
-// #endif
-//     lcd.print(F("AT:"));
-//     lcd.print(st1);
+    //     it01 = round(convertUnits(AT));
+    //     if (it01 > 999)
+    //       it01 = 999;
+    //     else if (it01 < -999)
+    //       it01 = -999;
+    //     sprintf(st1, "%3d", it01);
+    // #ifdef LCD_8x16
+    //     lcdSetCursor(0, 6);
+    // #else
+    //     lcdSetCursor(6, 0);
+    // #endif
+    //     lcd.print(F("AT:"));
+    //     lcd.print(st1);
 
 #ifdef PID_CONTROL
     if (myPID.GetMode() != QuickPID::MANUAL)
@@ -708,13 +714,13 @@ void updateLCD()
     }
     else
     {
-      //#ifdef ANALOGUE1
+      // #ifdef ANALOGUE1
       lcdSetCursor(13, 2);
       lcd.print(F("       ")); // blank out SP: nnn if PID is off
-                               //#else
+                               // #else
                                //    lcdSetCursor( 0, 2 );
                                //    lcd.print(F("                    ")); // blank out PID: nnn% and SP: nnn if PID is off and ANALOGUE1 isn't defined
-                               //#endif // end ifdef ANALOGUE1
+                               // #endif // end ifdef ANALOGUE1
     }
 #endif // end ifdef PID_CONTROL
 
@@ -724,7 +730,7 @@ void updateLCD()
     sprintf(st1, "%4d", (int)RoR[ROR_CHAN - 1]); // adjust ROR_CHAN for 0-based array index
     lcd.print(st1);
 
-//#ifdef ANALOGUE1
+// #ifdef ANALOGUE1
 #ifdef PID_CONTROL
     if (myPID.GetMode() == QuickPID::MANUAL)
     { // only display OT2: nnn% if PID is off so PID display isn't overwriten
@@ -735,7 +741,7 @@ void updateLCD()
       lcd.print(F("%"));
     }
 
-#else  // if PID_CONTROL isn't defined then always display OT1: nnn%
+#else // if PID_CONTROL isn't defined then always display OT1: nnn%
     lcdSetCursor(0, 2);
     lcd.print(F("HTR:"));
     sprintf(st1, "%4d", (int)getHeaterDuty());
@@ -750,15 +756,15 @@ void updateLCD()
     }
 
 #endif // end ifdef PID_CONTROL
-//#endif // end ifdef ANALOGUE1
+       // #endif // end ifdef ANALOGUE1
 
-    //#ifdef ANALOGUE2
+    // #ifdef ANALOGUE2
     lcdSetCursor(0, 3);
     lcd.print(F("FAN:"));
-    sprintf(st1, "%4d", (int)FAN_DUTY);
+    sprintf(st1, "%4d", (int)getFanDuty());
     lcd.print(st1);
     lcd.print(F("%"));
-    //#endif
+    // #endif
 
 #else // if not def LCD_4x20 ie if using a standard 2x16 LCD
 
@@ -830,14 +836,14 @@ void updateLCD()
       lcd.print(st1);
       lcd.print(F("%"));
     }
-#endif //ifdef ANALOGUE1
+#endif // ifdef ANALOGUE1
 #ifdef ANALOGUE2
     if (analogue2_changed == true)
     { // overwrite RoR or PID values
       lcdSetCursor(0, 1);
       lcd.print(F("FAN:     "));
       lcdSetCursor(4, 1);
-      sprintf(st1, "%3d", (int)FAN_DUTY);
+      sprintf(st1, "%3d", (int)getFanDuty());
       lcd.print(st1);
       lcd.print(F("%"));
     }
@@ -973,16 +979,16 @@ void readAnlg1()
     // Serial.print(F("Updating IO3 (heater PAC) with new analogue value "));
     // Serial.println(levelIO3, DEC);
 #else
-    levelOT1 = reading;
+    requestedLevelOT1 = reading;
     outOT1();
     // Serial.print(F("Updating OT1 (heater PAC) with new analogue value "));
-    // Serial.println(levelOT1, DEC);
+    // Serial.println(requestedLevelOT1, DEC);
 #endif
 #else // PWM Mode
-    levelOT1 = reading;
+    requestedLevelOT1 = reading;
     outOT1();
     // Serial.print(F("Updating OT1 (heater PWM) with new analogue value "));
-    // Serial.println(levelOT1, DEC);
+    // Serial.println(requestedLevelOT1, DEC);
 #endif
   }
   else
@@ -999,14 +1005,14 @@ void readAnlg2()
   // char pstr[5];
   int32_t reading;
   reading = getAnalogValue(anlg2);
-  if ((reading <= (int32_t) 100) && (reading != old_reading_anlg2))
+  if ((reading <= (int32_t)100) && (reading != old_reading_anlg2))
   { // did it change?
     analogue2_changed = true;
     old_reading_anlg2 = reading; // save reading for next time
 #ifdef PHASE_ANGLE_CONTROL
-    levelOT2 = reading;
+    requestedLevelOT2 = reading;
     // Serial.print(F("Updating OT2 (fan PAC) with new analogue value "));
-    // Serial.println(levelOT2, DEC);
+    // Serial.println(requestedLevelOT2, DEC);
     outOT2(); // update fan output on OT2
 #else         // PWM Mode
     levelIO3 = reading;
@@ -1025,7 +1031,7 @@ void readAnlg2()
 #ifdef PID_CONTROL
 // ---------------------------------
 void updateSetpoint()
-{ //read profile data from EEPROM and calculate new setpoint
+{ // read profile data from EEPROM and calculate new setpoint
 
   if (profile_number > 0)
   {
@@ -1047,7 +1053,7 @@ void updateSetpoint()
       {
         Setpoint = 0;
         myPID.SetMode(QuickPID::MANUAL); // deactivate PID control
-        Output = 0;            // set PID output to 0
+        Output = 0;                      // set PID output to 0
         break;
       }
     }
@@ -1080,7 +1086,7 @@ void getProfileDescription(int pn)
     pp = 1024 + (400 * (pn - 1)) + 45;                                             // 1024 = start of profile storage in EEPROM. 400 = size of each profile. 45 = location of profile description
     eeprom.read(pp, (uint8_t *)&profile_description, sizeof(profile_description)); // read profile name
   }
-  //else //do something?
+  // else //do something?
 }
 
 void setProfile()
@@ -1099,7 +1105,7 @@ void setProfile()
 
     // profile_ptr is left set for profile temp/time reads
   }
-  //else //do something?
+  // else //do something?
 }
 
 #endif // end ifdef PID_CONTROL
@@ -1193,34 +1199,33 @@ void checkButtons()
         delay(5);
       }
       break;
-    } //end of switch
-  }   // end of if( buttons.readButtons() )
+    } // end of switch
+  } // end of if( buttons.readButtons() )
 } // end of void checkButtons()
 #endif // end ifdef LCDAPTER
 
 // ----------------------------------
 void outOT1()
 { // update output for OT1
-  if (levelOT1 > MAX_OT1)
-    levelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
-  if (levelOT1 < MIN_OT1)
-    levelOT1 = MIN_OT1; // don't allow OT1 to turn on less than minimum
+  if (requestedLevelOT1 > MAX_OT1)
+    requestedLevelOT1 = MAX_OT1; // don't allow OT1 to exceed maximum
+  if (requestedLevelOT1 < MIN_OT1)
+    requestedLevelOT1 = MIN_OT1; // don't allow OT1 to turn on less than minimum
 
-  uint8_t new_levelot1;
 #ifdef PHASE_ANGLE_CONTROL
 #ifdef IO3_HTR_PAC // OT1 not cutoff by fan duty in IO3_HTR_PAC mode
-  new_levelot1 = getHeaterDuty(levelOT1);
+  validatedHeaterDuty = calcHeaterDuty(requestedLevelOT1);
 #else
-  new_levelot1 = getHeaterDuty(levelOT1);
+  validatedHeaterDuty = calcHeaterDuty(requestedLevelOT1);
 #endif
-  output_level_icc(new_levelot1);
-  // Serial.print(F("Setting HEATER_DUTY ICC (OT1) to "));
-  // Serial.println(new_levelot1);
+  //   Serial.print(F("Setting HEATER_DUTY ICC (OT1) to "));
+  //   Serial.println(validated_ot1);
+  output_level_icc(static_cast<uint8_t>(validatedHeaterDuty));
 #else // PWM Mode
-  new_levelot1 = getHeaterDuty(levelOT1);
-  ssr.Out(new_levelot1, levelOT2);
+  validatedHeaterDuty = calcHeaterDuty(requestedLevelOT1);
+  ssr.Out(validatedHeaterDuty, requestedLevelOT2);
   // Serial.print(F("Setting HEATER_DUTY PWM (OT1) to "));
-  // Serial.println(new_levelot1);
+  // Serial.println(validated_ot1);
 #endif
 }
 
@@ -1234,57 +1239,110 @@ void outOT2()
 #else
   outOT1(); // update OT1 output to cut or reinstate power to heater if required
 #endif
-  output_level_pac(levelOT2);
+  validatedFanDuty = calcFanDuty(requestedLevelOT2);
+  output_level_pac(static_cast<uint8_t>(validatedFanDuty));
 #else // PWM Mode
   if (HTR_CUTOFF_FAN_RAMP)
   {
-    int maxHeaterDuty = min(levelOT1, levelIO3 * (float) HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0);
-    ssr.Out(maxHeaterDuty, levelOT2);
+    int maxHeaterDuty = min(requestedLevelOT1, levelIO3 * (float)HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0);
+    ssr.Out(maxHeaterDuty, requestedLevelOT2);
     Serial.print(F("Heater limited to max of FAN_DUTY * RAMP"));
     Serial.println(maxHeaterDuty);
   }
   else if (levelIO3 < HTR_CUTOFF_FAN_VAL)
   { // if levelIO3 < cutoff value then turn off heater
-    ssr.Out(0, levelOT2);
+    ssr.Out(0, requestedLevelOT2);
     Serial.println(F("Heater cutoff for low fan (outOT2)"));
   }
   else
   { // turn OT1 and OT2 back on again if levelIO3 is above cutoff value.
-    ssr.Out(levelOT1, levelOT2);
+    ssr.Out(requestedLevelOT1, requestedLevelOT2);
     Serial.println(F("Heater back on for low fan (outOT2)"));
   }
 #endif
 }
 
-uint8_t getHeaterDuty(int new_heater_duty)
+uint8_t getFanDuty(float ot2_multiplier)
 {
-  int heaterDuty = new_heater_duty;
+  int scaledFanDuty = round(static_cast<float>(validatedFanDuty) / ot2_multiplier);
+  // Serial.print(F(" Validated fan duty = "));
+  // Serial.print(validatedFanDuty);
+  // Serial.print(F(" ot2_multiplier = "));
+  // Serial.print(ot2_multiplier);
+  // Serial.print(F(" Scaled fan duty = "));
+  // Serial.println(scaledFanDuty);
+
+  return scaledFanDuty;
+}
+
+uint8_t calcFanDuty(int new_fan_duty, float ot2_multiplier)
+{
+  Serial.print(F("Requested fan duty = "));
+  Serial.println(new_fan_duty * ot2_multiplier);
+  return round(static_cast<float>(new_fan_duty) * ot2_multiplier);
+}
+
+uint8_t getHeaterDuty(float ot1_multiplier)
+{
+  float scaledHeaterDuty = round(static_cast<float>(validatedHeaterDuty) / ot1_multiplier);
+  return (int)scaledHeaterDuty;
+}
+
+uint8_t calcHeaterDuty(int new_heater_duty, float ot1_multiplier)
+{
+  const int requestedHeaterDuty = round(static_cast<float>(new_heater_duty) * ot1_multiplier);
+  int heaterDuty = requestedHeaterDuty;
+
   if (HTR_SAFETY_CUTOFF_TEMP)
   {
     int current_temp = convertUnits(T[PID_CHAN]); // T[0] is the environmental temperature
-    heaterDuty = max(0, min(heaterDuty, (float) HTR_SAFETY_CUTOFF_TEMP - current_temp));
-    temp_safety_active = (heaterDuty != new_heater_duty);
-    // Serial.print(F("HTR_SAFETY_CUTOFF_TEMP = "));
-    // Serial.println((float) HTR_SAFETY_CUTOFF_TEMP);
-    // Serial.print(F("Current ET = "));
-    // Serial.println(current_temp);
-    // Serial.print(F("heaterDuty = "));
-    // Serial.println(heaterDuty);    
+    heaterDuty = max(0, min(heaterDuty, (float)HTR_SAFETY_CUTOFF_TEMP - current_temp));
+    temp_safety_active = (heaterDuty != requestedHeaterDuty);
+    if (temp_safety_active)
+    {
+      Serial.print(F("Heater cutoff for high temp (getHeaterDuty). HTR_SAFETY_CUTOFF_TEMP = "));
+      Serial.print((float)HTR_SAFETY_CUTOFF_TEMP);
+      Serial.print(F(" Current ET = "));
+      Serial.print(current_temp);
+      Serial.print(F(" requestedHeaterDuty = "));
+      Serial.print(requestedHeaterDuty);
+      Serial.print(F(" heaterDuty = "));
+      Serial.println(heaterDuty);
+    }
   }
 
   if (HTR_CUTOFF_FAN_RAMP)
   {
-    int maxHeaterDuty = FAN_DUTY * (float) HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0;
+    int maxHeaterDuty = getFanDuty() * (float)HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0;
     heaterDuty = min(heaterDuty, maxHeaterDuty);
+    if (heaterDuty != requestedHeaterDuty)
+    {
+      Serial.print(F("Heater limited to max of FAN_DUTY * RAMP (getHeaterDuty). FAN_DUTY = "));
+      Serial.print(getFanDuty());
+      Serial.print(F(" RAMP = "));
+      Serial.print((float)HTR_CUTOFF_FAN_RAMP);
+      Serial.print(F(" HTR_MAX_AT_FAN_0 = "));
+      Serial.print((float)HTR_MAX_AT_FAN_0);
+      Serial.print(F(" requestedHeaterDuty = "));
+      Serial.print(requestedHeaterDuty);
+      Serial.print(F(" heaterDuty = "));
+      Serial.println(heaterDuty);
+    }
   }
 
-  if (FAN_DUTY < HTR_CUTOFF_FAN_VAL)
+  if (getFanDuty() < HTR_CUTOFF_FAN_VAL)
   { // send 0 if OT1 has been cut off
     return 0;
   }
-  // Serial.print(F("heaterDuty = "));
-  // Serial.println(heaterDuty);    
-  return heaterDuty;
+  // Serial.print(F("Requested heaterDuty = "));
+  // Serial.print(requestedHeaterDuty);
+  // Serial.print(F(" ("));
+  // Serial.print(new_heater_duty);
+  // Serial.print(F(") "));
+  // Serial.print(F(" heaterDuty = "));
+  // Serial.println(heaterDuty);
+
+  return (int)heaterDuty;
 }
 
 #if (!defined(CONFIG_PAC3)) // completely disable outIO3 if using CONFIG_PAC3 mode (uses IO3 for interrupt)
@@ -1304,9 +1362,9 @@ void outIO3()
 #ifdef IO3_HTR_PAC
   if (HTR_CUTOFF_FAN_RAMP)
   {
-    new_levelio3 = min(new_levelio3, levelOT2);
+    new_levelio3 = min(new_levelio3, requestedLevelOT2);
   }
-  else if (levelOT2 < HTR_CUTOFF_FAN_VAL)
+  else if (requestedLevelOT2 < HTR_CUTOFF_FAN_VAL)
   { // if levelIO3 < cutoff value then turn off heater on IO3
     new_levelio3 = 0;
   }
@@ -1314,12 +1372,12 @@ void outIO3()
   pow = 2.55 * new_levelio3;
   pwmio3.Out(round(pow));
   Serial.print(F("Setting HEATER_DUTY (IO3) to "));
-  Serial.println(pow);  
+  Serial.println(pow);
 #else  // PWM Mode, fan on IO3
-  int newOT1 = levelOT1;
+  int newOT1 = requestedLevelOT1;
   if (HTR_CUTOFF_FAN_RAMP)
   {
-    newOT1 = min(levelOT1, levelIO3 * (float) HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0);
+    newOT1 = min(requestedLevelOT1, levelIO3 * (float)HTR_CUTOFF_FAN_RAMP + HTR_MAX_AT_FAN_0);
   }
   else if (levelIO3 < HTR_CUTOFF_FAN_VAL)
   { // if levelIO3 < cutoff value then turn off heater on OT1
@@ -1327,9 +1385,9 @@ void outIO3()
   }
   else
   { // turn OT1 and OT2 back on again if levelIO3 is above cutoff value.
-    newOT1 = levelOT1;
+    newOT1 = requestedLevelOT1;
   }
-  ssr.Out(newOT1, levelOT2);
+  ssr.Out(newOT1, requestedLevelOT2);
   Serial.print(F("Setting HEATER_DUTY (OT1) to "));
   Serial.println(newOT1);
 
@@ -1517,7 +1575,7 @@ void checkButtonPins()
         switch (LCD_mode)
         {
         case 0: // Main page
-            // do something?
+                // do something?
           break;
 
         case 1: // Profile change page
@@ -1542,10 +1600,10 @@ void checkButtonPins()
 //
 void blinkInternalLed()
 {
-  digitalWrite(LED_PIN, HIGH);   // turn the LED on 
-  delay(5);                       // wait for 10ms
-  digitalWrite(LED_PIN, LOW);    // turn the LED off 
-  // delay(500); 
+  digitalWrite(LED_PIN, HIGH); // turn the LED on
+  delay(5);                    // wait for 10ms
+  digitalWrite(LED_PIN, LOW);  // turn the LED off
+  // delay(500);
 }
 
 void setup()
@@ -1565,7 +1623,7 @@ void setup()
   // Serial.println("Setting up ...");
 
   blinkInternalLed();
-  
+
 #if defined LCD_PARALLEL || defined LCDAPTER || defined LCD_I2C || defined OLED_I2C
 #ifdef OLED_I2C
   lcd.begin();
@@ -1642,7 +1700,7 @@ void setup()
   fRoR[1].init(ROR_FILTER);   // post-filtering on RoR values
 
   // set up output on OT1 and OT2 and IO3
-  levelOT1 = levelOT2 = 0;
+  requestedLevelOT1 = requestedLevelOT2 = 0;
 #ifndef CONFIG_PAC3
   levelIO3 = 0;
 #endif
@@ -1701,6 +1759,9 @@ void setup()
 #endif
   ci.addCommand(&filt);
 
+  readAnlg1(); // read initial value of OT1 from analogue input 1
+  readAnlg2(); // read initial value of OT2 from analogue input 2
+
   // Update all outputs to initialise to correct values
   // Serial.println("Initialise OT1 and OT2");
   outOT1();
@@ -1711,7 +1772,7 @@ void setup()
 #endif
 
 #ifndef CONFIG_PAC3 // disable when PAC active and pin 3 reads the ZCD
-  dcfan.init();                                       // initialize conditions for dcfan
+  dcfan.init();     // initialize conditions for dcfan
 #endif
 
   pinMode(LED_PIN, OUTPUT);
@@ -1732,12 +1793,12 @@ void setup()
   myPID.SetOutputLimits(MIN_OT1, MAX_OT1); // set output limits to user defined limits
 #endif
   myPID.SetControllerDirection(QuickPID::DIRECT); // set PID to be direct acting mode. Increase in output leads to increase in input
-  myPID.SetTunings(PRO, INT, DER, P_ON, D_ON); // set initial PID tuning values and set 
-  myPID.SetMode(QuickPID::MANUAL); // start with PID control off
+  myPID.SetTunings(PRO, INT, DER, P_ON, D_ON);    // set initial PID tuning values and set
+  myPID.SetMode(QuickPID::MANUAL);                // start with PID control off
 #if not(defined ROASTLOGGER || defined ARTISAN || defined ANDROID)
   profile_number = 1; // set default profile, 0 is for override by roasting software
 #else
-  profile_number = 0;                      // set default profile, 0 is for override by roasting software
+  profile_number = 0; // set default profile, 0 is for override by roasting software
 #endif
   profile_number_new = profile_number;
   setProfile(); // read profile description initial time/temp data from eeprom and set profile_pointer
@@ -1757,7 +1818,7 @@ void setup()
 #endif
 
   first = true;
-  counter = 3.0;                          // start counter at 3 to match with Artisan. Probably a better way to sync with Artisan???
+  counter = 3.0; // start counter at 3 to match with Artisan. Probably a better way to sync with Artisan???
   Serial.println("Setup complete");
 }
 
@@ -1769,12 +1830,12 @@ void loop()
   // Set next loop time and increment counter
   current_time = millis();
   next_loop_time = current_time + looptime; // add time until next loop
-  counter = counter + ((float) looptime / 1000.0 );
+  counter = counter + ((float)looptime / 1000.0);
 
   blinkInternalLed();
   // Serial.print(F("New loop at time ")); // how much time spare in loop. approx 350ms
   // Serial.println(current_time);
-  
+
 #ifdef PHASE_ANGLE_CONTROL
   // check for AC signal and enable PAC if present
   if (ACdetect())
@@ -1812,7 +1873,7 @@ void loop()
   if (myPID.GetMode() == QuickPID::MANUAL)
     readAnlg1(); // if PID is off allow ANLG1 read
 #else
-  readAnlg1();                             // if PID_CONTROL is not defined always allow ANLG1 read
+  readAnlg1(); // if PID_CONTROL is not defined always allow ANLG1 read
 #endif // PID_CONTROL
 #endif // ANALOGUE1
 #ifdef ANALOGUE2
@@ -1832,10 +1893,10 @@ void loop()
     Input = convertUnits(T[k]);
     myPID.Compute(); // do PID calcs
 #ifdef IO3_HTR_PAC
-    levelIO3 = Output; // update levelOT1 based on PID optput
+    levelIO3 = Output; // update requestedLevelOT1 based on PID optput
     outIO3();
 #else
-    levelOT1 = Output;                     // update levelOT1 based on PID optput
+    requestedLevelOT1 = Output; // update requestedLevelOT1 based on PID optput
     outOT1();
 #endif
 #ifdef ACKS_ON
@@ -1843,7 +1904,7 @@ void loop()
     Serial.print(Input);
     Serial.print(F("  "));
     Serial.print(F("# PID output = "));
-    Serial.println(levelOT1);
+    Serial.println(requestedLevelOT1);
 #endif
   }
 #else
@@ -1861,27 +1922,27 @@ void loop()
 #endif
 
   uint32_t current_time = millis();
-  if ((current_time - (double) next_loop_time) > 0)
+  if ((current_time - (double)next_loop_time) > 0)
   {
     Serial.print(F("Loop time exceeded. Current time: "));
     Serial.print(current_time);
     Serial.print(F(" - Next loop time: "));
     Serial.print(next_loop_time);
     Serial.print(F(" = "));
-    Serial.println(current_time - (double) next_loop_time);
-    counter = counter + ((float) looptime / 1000.0);
+    Serial.println(current_time - (double)next_loop_time);
+    counter = counter + ((float)looptime / 1000.0);
     next_loop_time = next_loop_time + looptime; // add time until next loop
   }
 
   // wait until looptime is expired. Check serial and buttons while waiting
-  while ((current_time - (double) next_loop_time) < 0)
+  while ((current_time - (double)next_loop_time) < 0)
   {
-      // Serial.print(F("Check serial. Current time: "));
-      // Serial.print(current_time);
-      // Serial.print(F(". Next loop time: "));
-      // Serial.println(next_loop_time);
-      checkSerial(); // Has a command been received?
-      current_time = millis();
+    // Serial.print(F("Check serial. Current time: "));
+    // Serial.print(current_time);
+    // Serial.print(F(". Next loop time: "));
+    // Serial.println(next_loop_time);
+    checkSerial(); // Has a command been received?
+    current_time = millis();
 #ifdef LCDAPTER
 #if not(defined ROASTLOGGER || defined ARTISAN || defined ANDROID) // Stops buttons being read unless in standalone mode. Added to fix crash (due to low memory?).
     checkButtons();

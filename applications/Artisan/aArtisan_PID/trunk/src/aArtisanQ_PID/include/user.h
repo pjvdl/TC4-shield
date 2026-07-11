@@ -122,11 +122,13 @@
 ////////////////////
 // Heater Limits
 #define MIN_OT1 0   // Set output % for lower limit for OT1.  0% power will always be available
-#define MAX_OT1 60 // Set output % for upper limit for OT1
+#define MAX_OT1 100 // Set output % for upper limit for OT1
+#define OT1_MULTIPLIER 0.6 // multiplier for OT1 output to allow for calibration of heater output
 
 // Fan Limits/Options
 #define MIN_OT2 5   // Set output % for lower limit for OT2.  0% power will always be available
-#define MAX_OT2 60 // Set output % for upper limit for OT2
+#define MAX_OT2 100 // Set output % for upper limit for OT2
+#define OT2_MULTIPLIER 0.5 // multiplier for OT2 output to allow for calibration of farn output
 
 // IO3 not used
 #define MIN_IO3 5   // Set output % for lower limit for IO3.  0% power will always be available
@@ -137,7 +139,7 @@
 
 // reduce power to Heater if chamber (input) temperature exceeds this
 // Max heater duty is HTR_SAFETY_CUTOFF_TEMP - current_temp
-#define HTR_SAFETY_CUTOFF_TEMP 400
+#define HTR_SAFETY_CUTOFF_TEMP 410
 
  // Ramp heater so that heat % cannot exceed linear relationship to fan given by:
  // Max heat % = HTR_CUTOFF_FAN_RAMP * Fan % + HTR_MAX_AT_FAN_0
@@ -239,11 +241,11 @@
 #ifdef IO3_HTR_PAC           // If using PWM on IO3 for a heater
 #define HEATER_DUTY levelIO3 // Heater output is assumed levelIO3 with heater connected to IO3
 #else                        // If using ICC control of a heater connected to OT1
-#define HEATER_DUTY levelOT1 // Heater output is assumed levelOT1 with heater connected to OT1
+#define HEATER_DUTY requestedLevelOT1 * OT1_MULTIPLIER // Heater output is assumed requestedLevelOT1 with heater connected to OT1
 #endif
-#define FAN_DUTY levelOT2    // Fan output is assumed levelOT2 for phase angle control mode on OT2
+#define FAN_DUTY requestedLevelOT2 * OT2_MULTIPLIER   // Fan output is assumed requestedLevelOT2 for phase angle control mode on OT2
 #else                        // PWM Mode
-#define HEATER_DUTY levelOT1 // Heater output is assumed levelOT1 with heater connected to OT1
+#define HEATER_DUTY requestedLevelOT1 // Heater output is assumed requestedLevelOT1 with heater connected to OT1
 #define FAN_DUTY levelIO3    // Fan output is assumed levelIO3 for PWM control of fan connected to IO3
 #endif
 

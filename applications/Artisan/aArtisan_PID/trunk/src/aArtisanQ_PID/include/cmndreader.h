@@ -129,8 +129,8 @@ extern filtCmnd filt;
 #ifndef PHASE_ANGLE_CONTROL
 extern PWM16 ssr;
 #endif
-extern int levelOT1;
-extern int levelOT2;
+extern int requestedLevelOT1;
+extern int requestedLevelOT2;
 extern int levelIO3;
 extern void logger();
 extern uint8_t actv[NC];
