@@ -555,9 +555,12 @@ void get_samples() // this function talks to the amb sensor and ADC via I2C
   // int32_t itemp;
   float rx;
 
-  uint16_t dly = amb.getConvTime(); // use delay based on slowest conversion
-  uint16_t dADC = adc.getConvTime();
-  dly = dly > dADC ? dly : dADC;
+  // Stall only for the ADC. The MCP9800 is in continuous mode, so its
+  // conversion time (75 ms at 10-bit) must not be added on every channel.
+  // Four active channels were waiting 4 x 75 ms = 300 ms, and the OLED update
+  // pushed the loop ~30 ms past looptime. Artisan then read the overrun text
+  // as the READ reply and logged it as a failed sample (Ts = -1).
+  uint16_t dly = adc.getConvTime();
 
   for (uint8_t jj = 0; jj < NC; jj++)
   {                       // one-shot conversions on both chips
@@ -1924,7 +1927,8 @@ void loop()
   uint32_t current_time = millis();
   if ((current_time - (double)next_loop_time) > 0)
   {
-    Serial.print(F("Loop time exceeded. Current time: "));
+    // Leading '#' marks a comment. A bare line is consumed as the next READ reply.
+    Serial.print(F("# Loop time exceeded. Current time: "));
     Serial.print(current_time);
     Serial.print(F(" - Next loop time: "));
     Serial.print(next_loop_time);
